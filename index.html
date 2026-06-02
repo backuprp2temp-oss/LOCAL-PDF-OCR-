@@ -1,0 +1,1927 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Local PDF OCR — 100% Private, In-Browser OCR</title>
+  <meta name="description" content="Extract text from PDF files entirely in your browser. No data leaves your device. Powered by Tesseract.js and PDF.js.">
+
+  <!-- Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <!-- PDF.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <!-- Tesseract.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.0/tesseract.min.js"></script>
+
+  <style>
+    /* ═══════════════════════════════════════════
+       CSS VARIABLES & RESET
+       ═══════════════════════════════════════════ */
+    :root {
+      --bg-primary: #0f0f0f;
+      --bg-secondary: #1a1a1a;
+      --bg-tertiary: #242424;
+      --text-primary: #f0ead6;
+      --text-secondary: #a09a88;
+      --text-muted: #666054;
+      --accent: #d4820a;
+      --accent-dim: #9e6108;
+      --accent-glow: rgba(212, 130, 10, 0.15);
+      --border: #2a2a2a;
+      --border-active: #3a3a3a;
+      --green: #4caf50;
+      --yellow: #f9a825;
+      --red: #ef5350;
+      --font-heading: 'Syne', sans-serif;
+      --font-mono: 'IBM Plex Mono', monospace;
+    }
+
+    *, *::before, *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html {
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-weight: 400;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    /* ═══════════════════════════════════════════
+       LAYOUT
+       ═══════════════════════════════════════════ */
+    .container {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 0 24px 80px;
+    }
+
+    /* ═══════════════════════════════════════════
+       HEADER
+       ═══════════════════════════════════════════ */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 28px 0 24px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 32px;
+    }
+
+    .header-title {
+      font-family: var(--font-heading);
+      font-weight: 800;
+      font-size: 1.25rem;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .header-title .icon {
+      color: var(--accent);
+      font-size: 1.1rem;
+    }
+
+    .header-badge {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    /* ═══════════════════════════════════════════
+       PRIVACY BADGE (FIXED)
+       ═══════════════════════════════════════════ */
+    .privacy-badge {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+      z-index: 1000;
+      user-select: none;
+    }
+
+    /* ═══════════════════════════════════════════
+       DROP ZONE
+       ═══════════════════════════════════════════ */
+    .dropzone {
+      border: 2px dashed var(--border-active);
+      background: var(--bg-secondary);
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .dropzone:hover {
+      border-color: var(--accent-dim);
+      background: rgba(212, 130, 10, 0.03);
+    }
+
+    .dropzone.drag-over {
+      border-color: var(--accent);
+      background: var(--accent-glow);
+      box-shadow: inset 0 0 40px rgba(212, 130, 10, 0.08);
+      animation: borderPulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes borderPulse {
+      0%, 100% { border-color: var(--accent); }
+      50% { border-color: var(--accent-dim); }
+    }
+
+    .dropzone.disabled {
+      pointer-events: none;
+      opacity: 0.4;
+    }
+
+    .dropzone-label {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      line-height: 1.8;
+    }
+
+    .dropzone-label strong {
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .dropzone-sublabel {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      margin-top: 8px;
+    }
+
+    .dropzone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    /* ═══════════════════════════════════════════
+       OPTIONS BAR
+       ═══════════════════════════════════════════ */
+    .options-bar {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      padding: 16px 0;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 0;
+      flex-wrap: wrap;
+    }
+
+    .option-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .option-label {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+    }
+
+    .option-select {
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      padding: 5px 10px;
+      appearance: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+      outline: none;
+      transition: border-color 0.15s ease;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23666054'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+      padding-right: 26px;
+    }
+
+    .option-select:focus {
+      border-color: var(--accent-dim);
+    }
+
+    .option-select:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .option-checkbox {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .option-checkbox input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      border: 1px solid var(--border-active);
+      background: var(--bg-tertiary);
+      cursor: pointer;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .option-checkbox input[type="checkbox"]:checked {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .option-checkbox input[type="checkbox"]:checked::after {
+      content: '';
+      position: absolute;
+      left: 3px;
+      top: 0px;
+      width: 5px;
+      height: 9px;
+      border: solid var(--bg-primary);
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+
+    .option-checkbox input[type="checkbox"]:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .option-checkbox span {
+      font-size: 0.73rem;
+      color: var(--text-secondary);
+    }
+
+    /* ═══════════════════════════════════════════
+       PROGRESS SECTION
+       ═══════════════════════════════════════════ */
+    .progress-section {
+      padding: 20px 0;
+      border-bottom: 1px solid var(--border);
+      display: none;
+    }
+
+    .progress-section.visible {
+      display: block;
+    }
+
+    .progress-bar-track {
+      width: 100%;
+      height: 4px;
+      background: var(--bg-tertiary);
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.4s ease;
+    }
+
+    .progress-info {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .progress-status {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+
+    .progress-eta {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+
+    .cancel-btn {
+      background: none;
+      border: 1px solid var(--border-active);
+      color: var(--red);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      padding: 3px 10px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .cancel-btn:hover {
+      border-color: var(--red);
+      background: rgba(239, 83, 80, 0.08);
+    }
+
+    /* ═══════════════════════════════════════════
+       ENGINE STATUS
+       ═══════════════════════════════════════════ */
+    .engine-status {
+      padding: 14px 0;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      display: none;
+    }
+
+    .engine-status.visible {
+      display: flex;
+    }
+
+    .spinner {
+      width: 12px;
+      height: 12px;
+      border: 2px solid var(--border-active);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* ═══════════════════════════════════════════
+       OUTPUT SECTION
+       ═══════════════════════════════════════════ */
+    .output-section {
+      padding-top: 20px;
+      display: none;
+    }
+
+    .output-section.visible {
+      display: block;
+    }
+
+    .output-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .output-title {
+      font-family: var(--font-heading);
+      font-weight: 700;
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .output-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .action-btn {
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 6px 14px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .action-btn:hover {
+      border-color: var(--accent-dim);
+      color: var(--text-primary);
+      background: rgba(212, 130, 10, 0.06);
+    }
+
+    .action-btn.copied {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    .output-textarea {
+      width: 100%;
+      min-height: 320px;
+      max-height: 600px;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      line-height: 1.7;
+      padding: 16px;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.15s ease;
+      overflow-y: auto;
+    }
+
+    .output-textarea:focus {
+      border-color: var(--accent-dim);
+    }
+
+    /* ═══════════════════════════════════════════
+       CONFIDENCE SECTION
+       ═══════════════════════════════════════════ */
+    .confidence-section {
+      padding: 14px 0 0;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .confidence-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+    }
+
+    .confidence-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .confidence-dot.green { background: var(--green); }
+    .confidence-dot.yellow { background: var(--yellow); }
+    .confidence-dot.red { background: var(--red); }
+
+    .confidence-label {
+      color: var(--text-muted);
+    }
+
+    .confidence-value {
+      font-weight: 500;
+    }
+
+    .confidence-value.green { color: var(--green); }
+    .confidence-value.yellow { color: var(--yellow); }
+    .confidence-value.red { color: var(--red); }
+
+    /* ═══════════════════════════════════════════
+       PREPROCESSING INFO
+       ═══════════════════════════════════════════ */
+    .preprocess-info {
+      padding: 10px 0;
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      display: none;
+      line-height: 1.7;
+    }
+
+    .preprocess-info.visible {
+      display: block;
+    }
+
+    .preprocess-info .step-tag {
+      display: inline-block;
+      background: var(--bg-tertiary);
+      border: 1px solid var(--border);
+      padding: 1px 7px;
+      margin: 2px 3px 2px 0;
+      font-size: 0.65rem;
+      color: var(--text-secondary);
+    }
+
+    .preprocess-info .step-tag.active {
+      border-color: var(--accent-dim);
+      color: var(--accent);
+    }
+
+    .deskew-info {
+      margin-top: 4px;
+      color: var(--accent);
+      font-size: 0.68rem;
+    }
+
+    /* ═══════════════════════════════════════════
+       PAGE RESULT FADE-IN
+       ═══════════════════════════════════════════ */
+    @keyframes fadeInUp {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .page-result-new {
+      animation: fadeInUp 0.4s ease forwards;
+    }
+
+    /* ═══════════════════════════════════════════
+       ERROR / WARNING MESSAGES
+       ═══════════════════════════════════════════ */
+    .message-box {
+      padding: 12px 16px;
+      font-size: 0.75rem;
+      margin: 16px 0;
+      display: none;
+    }
+
+    .message-box.visible {
+      display: block;
+    }
+
+    .message-box.error {
+      border: 1px solid rgba(239, 83, 80, 0.3);
+      background: rgba(239, 83, 80, 0.06);
+      color: var(--red);
+    }
+
+    .message-box.warning {
+      border: 1px solid rgba(249, 168, 37, 0.3);
+      background: rgba(249, 168, 37, 0.06);
+      color: var(--yellow);
+    }
+
+    .message-box.info {
+      border: 1px solid rgba(212, 130, 10, 0.3);
+      background: rgba(212, 130, 10, 0.06);
+      color: var(--accent);
+    }
+
+    /* ═══════════════════════════════════════════
+       FILE INFO
+       ═══════════════════════════════════════════ */
+    .file-info {
+      padding: 10px 0;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      display: none;
+    }
+
+    .file-info.visible {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .file-info-item {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .file-info-value {
+      color: var(--text-secondary);
+    }
+
+    /* ═══════════════════════════════════════════
+       SCROLLBAR
+       ═══════════════════════════════════════════ */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: var(--bg-secondary);
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-active);
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--text-muted);
+    }
+
+    /* ═══════════════════════════════════════════
+       RESPONSIVE
+       ═══════════════════════════════════════════ */
+    @media (max-width: 600px) {
+      .container {
+        padding: 0 14px 60px;
+      }
+
+      .header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+      }
+
+      .options-bar {
+        gap: 12px;
+      }
+
+      .dropzone {
+        padding: 32px 16px;
+      }
+
+      .output-header {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+
+      .privacy-badge {
+        font-size: 0.6rem;
+        padding: 4px 8px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <!-- ═══ HEADER ═══ -->
+    <header class="header">
+      <h1 class="header-title">
+        <span class="icon">◈</span> LOCAL PDF OCR
+      </h1>
+      <span class="header-badge">no data leaves your device</span>
+    </header>
+
+    <!-- ═══ ERROR / WARNING ═══ -->
+    <div id="messageBox" class="message-box"></div>
+
+    <!-- ═══ DROP ZONE ═══ -->
+    <div id="dropzone" class="dropzone">
+      <input type="file" id="fileInput" accept="application/pdf">
+      <div class="dropzone-label">
+        Drop PDF here or <strong>click to upload</strong>
+      </div>
+      <div class="dropzone-sublabel">PDF files only · All processing happens locally</div>
+    </div>
+
+    <!-- ═══ FILE INFO ═══ -->
+    <div id="fileInfo" class="file-info">
+      <span class="file-info-item">File: <span id="fileName" class="file-info-value"></span></span>
+      <span class="file-info-item">Size: <span id="fileSize" class="file-info-value"></span></span>
+      <span class="file-info-item">Pages: <span id="filePages" class="file-info-value"></span></span>
+    </div>
+
+    <!-- ═══ OPTIONS ROW 1 ═══ -->
+    <div class="options-bar">
+      <div class="option-group">
+        <span class="option-label">Lang</span>
+        <select id="langSelect" class="option-select">
+          <option value="eng" selected>English</option>
+          <option value="fra">French</option>
+          <option value="deu">German</option>
+          <option value="spa">Spanish</option>
+          <option value="ita">Italian</option>
+          <option value="por">Portuguese</option>
+          <option value="nld">Dutch</option>
+          <option value="pol">Polish</option>
+          <option value="rus">Russian</option>
+          <option value="chi_sim">Chinese (Simplified)</option>
+          <option value="chi_tra">Chinese (Traditional)</option>
+          <option value="jpn">Japanese</option>
+          <option value="kor">Korean</option>
+          <option value="ara">Arabic</option>
+          <option value="hin">Hindi</option>
+        </select>
+      </div>
+      <div class="option-group">
+        <span class="option-label">PSM</span>
+        <select id="psmSelect" class="option-select">
+          <option value="3" selected>3 — Auto</option>
+          <option value="6">6 — Uniform block</option>
+          <option value="4">4 — Single column</option>
+        </select>
+      </div>
+      <div class="option-group">
+        <span class="option-label">DPI</span>
+        <select id="dpiSelect" class="option-select">
+          <option value="300" selected>300 DPI</option>
+          <option value="400">400 DPI</option>
+          <option value="600">600 DPI</option>
+        </select>
+      </div>
+      <label class="option-checkbox">
+        <input type="checkbox" id="preprocessToggle" checked>
+        <span>Preprocessing</span>
+      </label>
+      <label class="option-checkbox">
+        <input type="checkbox" id="deskewToggle" checked>
+        <span>Deskew</span>
+      </label>
+      <label class="option-checkbox">
+        <input type="checkbox" id="maxAccuracyToggle">
+        <span>Max Accuracy</span>
+      </label>
+    </div>
+
+    <!-- ═══ ENGINE STATUS ═══ -->
+    <div id="engineStatus" class="engine-status">
+      <div class="spinner"></div>
+      <span id="engineStatusText">Loading OCR engine…</span>
+    </div>
+
+    <!-- ═══ PREPROCESS INFO ═══ -->
+    <div id="preprocessInfo" class="preprocess-info"></div>
+
+    <!-- ═══ PROGRESS ═══ -->
+    <div id="progressSection" class="progress-section">
+      <div class="progress-bar-track">
+        <div id="progressFill" class="progress-bar-fill"></div>
+      </div>
+      <div class="progress-info">
+        <span id="progressStatus" class="progress-status"></span>
+        <span id="progressEta" class="progress-eta"></span>
+        <button id="cancelBtn" class="cancel-btn">Cancel</button>
+      </div>
+    </div>
+
+    <!-- ═══ OUTPUT ═══ -->
+    <div id="outputSection" class="output-section">
+      <div class="output-header">
+        <span class="output-title">Extracted Text</span>
+        <div class="output-actions">
+          <button id="copyBtn" class="action-btn" onclick="copyText()">Copy</button>
+          <button id="downloadBtn" class="action-btn" onclick="downloadText()">Download .txt</button>
+        </div>
+      </div>
+      <textarea id="outputText" class="output-textarea" readonly></textarea>
+      <div id="confidenceSection" class="confidence-section"></div>
+    </div>
+  </div>
+
+  <!-- ═══ PRIVACY BADGE ═══ -->
+  <div class="privacy-badge">🔒 100% local — no uploads</div>
+
+  <script>
+    /* ═══════════════════════════════════════════════════════════════
+       STATE
+       ═══════════════════════════════════════════════════════════════ */
+    let tesseractWorker = null;
+    let workerLang = null;
+    let isProcessing = false;
+    let cancelRequested = false;
+    let currentFileName = '';
+    let pageTimings = [];
+
+    /* ═══════════════════════════════════════════════════════════════
+       DOM REFS
+       ═══════════════════════════════════════════════════════════════ */
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const messageBox = document.getElementById('messageBox');
+    const fileInfo = document.getElementById('fileInfo');
+    const fileNameEl = document.getElementById('fileName');
+    const fileSizeEl = document.getElementById('fileSize');
+    const filePagesEl = document.getElementById('filePages');
+    const langSelect = document.getElementById('langSelect');
+    const psmSelect = document.getElementById('psmSelect');
+    const dpiSelect = document.getElementById('dpiSelect');
+    const preprocessToggle = document.getElementById('preprocessToggle');
+    const deskewToggle = document.getElementById('deskewToggle');
+    const maxAccuracyToggle = document.getElementById('maxAccuracyToggle');
+    const engineStatus = document.getElementById('engineStatus');
+    const engineStatusText = document.getElementById('engineStatusText');
+    const preprocessInfo = document.getElementById('preprocessInfo');
+    const progressSection = document.getElementById('progressSection');
+    const progressFill = document.getElementById('progressFill');
+    const progressStatus = document.getElementById('progressStatus');
+    const progressEta = document.getElementById('progressEta');
+    const cancelBtn = document.getElementById('cancelBtn');
+    const outputSection = document.getElementById('outputSection');
+    const outputText = document.getElementById('outputText');
+    const confidenceSection = document.getElementById('confidenceSection');
+    const copyBtn = document.getElementById('copyBtn');
+
+    /* ═══════════════════════════════════════════════════════════════
+       WASM CHECK
+       ═══════════════════════════════════════════════════════════════ */
+    (function checkWasm() {
+      if (typeof WebAssembly !== 'object') {
+        showMessage('error', 'Your browser does not support WebAssembly, which is required for OCR. Please use a modern browser (Chrome, Firefox, Edge, Safari 15+).');
+        dropzone.classList.add('disabled');
+      }
+    })();
+
+    /* ═══════════════════════════════════════════════════════════════
+       PDF.JS WORKER SETUP
+       ═══════════════════════════════════════════════════════════════ */
+    if (typeof pdfjsLib !== 'undefined') {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       TESSERACT INIT (with language support)
+       ═══════════════════════════════════════════════════════════════ */
+    async function initTesseract(lang) {
+      lang = lang || 'eng';
+
+      // If worker exists with the correct language, reuse it
+      if (tesseractWorker && workerLang === lang) {
+        return tesseractWorker;
+      }
+
+      // Terminate old worker if language changed
+      if (tesseractWorker) {
+        engineStatus.classList.add('visible');
+        engineStatusText.textContent = `Switching language to ${lang}…`;
+        try { await tesseractWorker.terminate(); } catch (_) {}
+        tesseractWorker = null;
+        workerLang = null;
+      }
+
+      engineStatus.classList.add('visible');
+      engineStatusText.textContent = 'Loading OCR engine (≈10 MB WASM + language data)…';
+
+      try {
+        tesseractWorker = await Tesseract.createWorker(lang, 1, {
+          logger: (m) => {
+            if (m.status === 'loading tesseract core' || m.status === 'initializing tesseract') {
+              engineStatusText.textContent = m.status + '…';
+            } else if (m.status === 'loading language traineddata') {
+              const pct = Math.round((m.progress || 0) * 100);
+              engineStatusText.textContent = `Loading ${lang} language data… ${pct}%`;
+            }
+          }
+        });
+
+        workerLang = lang;
+        engineStatusText.textContent = `OCR engine ready (${lang})`;
+        setTimeout(() => engineStatus.classList.remove('visible'), 1500);
+        return tesseractWorker;
+      } catch (err) {
+        engineStatusText.textContent = 'Failed to load OCR engine';
+        showMessage('error', 'Could not initialize Tesseract.js OCR engine: ' + err.message);
+        throw err;
+      }
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       DRAG & DROP
+       ═══════════════════════════════════════════════════════════════ */
+    let dragCounter = 0;
+
+    dropzone.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragCounter++;
+      dropzone.classList.add('drag-over');
+    });
+
+    dropzone.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragCounter--;
+      if (dragCounter <= 0) {
+        dragCounter = 0;
+        dropzone.classList.remove('drag-over');
+      }
+    });
+
+    dropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+    });
+
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragCounter = 0;
+      dropzone.classList.remove('drag-over');
+      const files = e.dataTransfer.files;
+      if (files.length > 0) handleFile(files[0]);
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files.length > 0) handleFile(e.target.files[0]);
+    });
+
+    cancelBtn.addEventListener('click', () => {
+      cancelRequested = true;
+      cancelBtn.textContent = 'Cancelling…';
+      cancelBtn.disabled = true;
+    });
+
+    /* ═══════════════════════════════════════════════════════════════
+       FILE HANDLER (ENTRY POINT)
+       ═══════════════════════════════════════════════════════════════ */
+    async function handleFile(file) {
+      hideMessage();
+      outputSection.classList.remove('visible');
+      outputText.value = '';
+      confidenceSection.innerHTML = '';
+      preprocessInfo.classList.remove('visible');
+      preprocessInfo.innerHTML = '';
+
+      if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+        showMessage('error', 'Invalid file type. Please upload a PDF file.');
+        return;
+      }
+
+      if (isProcessing) {
+        showMessage('warning', 'A file is already being processed. Please wait or cancel.');
+        return;
+      }
+
+      isProcessing = true;
+      cancelRequested = false;
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.disabled = false;
+      currentFileName = file.name;
+      pageTimings = [];
+
+      fileNameEl.textContent = file.name;
+      fileSizeEl.textContent = formatBytes(file.size);
+      fileInfo.classList.add('visible');
+
+      // Disable UI
+      dropzone.classList.add('disabled');
+      langSelect.disabled = true;
+      psmSelect.disabled = true;
+      dpiSelect.disabled = true;
+      preprocessToggle.disabled = true;
+      deskewToggle.disabled = true;
+      maxAccuracyToggle.disabled = true;
+
+      progressSection.classList.add('visible');
+      setProgress(0, 'Reading PDF…');
+
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        let pdf;
+
+        try {
+          pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        } catch (err) {
+          if (err.name === 'PasswordException' || (err.message && err.message.toLowerCase().includes('password'))) {
+            showMessage('error', 'This PDF is encrypted / password-protected. Please unlock it first, then try again.');
+          } else {
+            showMessage('error', 'Could not read PDF: ' + err.message);
+          }
+          resetUI();
+          return;
+        }
+
+        const totalPages = pdf.numPages;
+        filePagesEl.textContent = totalPages;
+
+        if (totalPages > 50) {
+          showMessage('warning', `This PDF has ${totalPages} pages. Processing may take several minutes.`);
+        }
+
+        const targetDPI = parseInt(dpiSelect.value);
+        const dpiScale = targetDPI / 72;
+        const psm = parseInt(psmSelect.value);
+        const lang = langSelect.value;
+        const doPreprocess = preprocessToggle.checked;
+        const doDeskew = deskewToggle.checked;
+        const doMaxAccuracy = maxAccuracyToggle.checked;
+
+        let workerReady = false;
+        const results = [];
+        const deskewAngles = [];
+
+        for (let i = 1; i <= totalPages; i++) {
+          if (cancelRequested) {
+            showMessage('info', `Processing cancelled after page ${i - 1} of ${totalPages}.`);
+            break;
+          }
+
+          const pageStart = performance.now();
+          setProgress(((i - 1) / totalPages) * 100, `Processing page ${i} of ${totalPages}…`);
+
+          const page = await pdf.getPage(i);
+
+          // Try embedded text first
+          setProgress(((i - 1) / totalPages) * 100, `Checking embedded text on page ${i}…`);
+          const embeddedText = await extractEmbeddedText(page);
+
+          // Smarter detection: require substantial text with real words
+          const trimmedEmbedded = embeddedText ? embeddedText.trim() : '';
+          const hasSubstantialText = trimmedEmbedded.length > 100 && /\w{3,}/.test(trimmedEmbedded);
+
+          if (hasSubstantialText) {
+            results.push({
+              pageNum: i,
+              text: trimmedEmbedded,
+              confidence: 100,
+              method: 'embedded'
+            });
+          } else {
+            // Need OCR
+            if (!workerReady) {
+              setProgress(((i - 1) / totalPages) * 100, 'Initializing OCR engine…');
+              await initTesseract(lang);
+              workerReady = true;
+            }
+
+            if (cancelRequested) break;
+
+            // Render at target DPI
+            setProgress(((i - 1) / totalPages) * 100, `Rendering page ${i} at ${targetDPI} DPI…`);
+            let canvas = await renderPageToCanvas(page, dpiScale);
+
+            if (cancelRequested) break;
+
+            // Preprocess
+            if (doPreprocess) {
+              setProgress(((i - 0.6) / totalPages) * 100, `Preprocessing page ${i}…`);
+              preprocessCanvas(canvas);
+            }
+
+            if (cancelRequested) break;
+
+            // Deskew
+            if (doDeskew) {
+              setProgress(((i - 0.4) / totalPages) * 100, `Detecting skew on page ${i}…`);
+              const angle = detectSkewAngle(canvas);
+              if (Math.abs(angle) >= 0.3) {
+                applyDeskew(canvas, angle);
+                deskewAngles.push({ page: i, angle: angle });
+              }
+            }
+
+            if (cancelRequested) break;
+
+            // Add white padding for better edge recognition
+            const paddedCanvas = addPadding(canvas, 20);
+
+            // OCR (multi-PSM best-of in Max Accuracy mode)
+            setProgress(((i - 0.2) / totalPages) * 100, `Running OCR on page ${i}${doMaxAccuracy ? ' (multi-PSM)' : ''}…`);
+            let ocrResult;
+            if (doMaxAccuracy) {
+              ocrResult = await ocrCanvasBestOf(paddedCanvas, [3, 6, 4]);
+            } else {
+              ocrResult = await ocrCanvas(paddedCanvas, psm);
+            }
+
+            results.push({
+              pageNum: i,
+              text: ocrResult.text.trim(),
+              confidence: ocrResult.confidence,
+              method: 'ocr'
+            });
+
+            // Free memory
+            canvas.width = 0;
+            canvas.height = 0;
+            canvas = null;
+            paddedCanvas.width = 0;
+            paddedCanvas.height = 0;
+          }
+
+          const pageEnd = performance.now();
+          pageTimings.push(pageEnd - pageStart);
+
+          if (i < totalPages && pageTimings.length > 0) {
+            const avgMs = pageTimings.reduce((a, b) => a + b, 0) / pageTimings.length;
+            const remaining = (totalPages - i) * avgMs;
+            progressEta.textContent = `~${formatDuration(remaining)} remaining`;
+          }
+
+          setProgress((i / totalPages) * 100, `Completed page ${i} of ${totalPages}`);
+        }
+
+        // Show preprocessing info
+        if ((doPreprocess || doDeskew) && results.some(r => r.method === 'ocr')) {
+          let html = '<span style="color:var(--text-secondary)">Pipeline:</span> ';
+          html += `<span class="step-tag active">${targetDPI} DPI</span>`;
+          if (doPreprocess) {
+            const steps = ['Grayscale', 'Auto-Invert', 'Denoise', 'Adaptive Threshold', 'Noise Filter', 'Morph Close'];
+            steps.forEach(s => { html += `<span class="step-tag active">${s}</span>`; });
+          }
+          html += '<span class="step-tag active">+20px Pad</span>';
+          if (doMaxAccuracy) html += '<span class="step-tag active">Multi-PSM</span>';
+          if (doDeskew) {
+            html += '<span class="step-tag active">Deskew</span>';
+          }
+          if (deskewAngles.length > 0) {
+            const angleStrs = deskewAngles.map(d => `p${d.page}: ${d.angle > 0 ? '+' : ''}${d.angle.toFixed(1)}°`);
+            html += `<div class="deskew-info">↻ Deskew applied: ${angleStrs.join(', ')}</div>`;
+          }
+          preprocessInfo.innerHTML = html;
+          preprocessInfo.classList.add('visible');
+        }
+
+        if (results.length > 0) displayResults(results);
+
+        if (!cancelRequested) {
+          setProgress(100, 'Done');
+          setTimeout(() => progressSection.classList.remove('visible'), 2000);
+        } else {
+          if (results.length > 0) displayResults(results);
+          progressSection.classList.remove('visible');
+        }
+
+      } catch (err) {
+        showMessage('error', 'An error occurred: ' + err.message);
+        console.error(err);
+      }
+
+      resetUI();
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       EXTRACT EMBEDDED TEXT
+       ═══════════════════════════════════════════════════════════════ */
+    async function extractEmbeddedText(page) {
+      try {
+        const textContent = await page.getTextContent();
+        if (!textContent || !textContent.items || textContent.items.length === 0) return '';
+
+        let text = '';
+        let lastY = null;
+        for (const item of textContent.items) {
+          if (item.str === undefined) continue;
+          const y = item.transform ? item.transform[5] : null;
+          if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) {
+            text += '\n';
+          } else if (text.length > 0 && !text.endsWith('\n') && !text.endsWith(' ')) {
+            text += ' ';
+          }
+          text += item.str;
+          lastY = y;
+        }
+        return text;
+      } catch {
+        return '';
+      }
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       RENDER PAGE TO CANVAS
+       ═══════════════════════════════════════════════════════════════ */
+    async function renderPageToCanvas(page, scale) {
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      const ctx = canvas.getContext('2d');
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      return canvas;
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       ██████  PREPROCESSING PIPELINE  ██████
+       Order: grayscale → auto-invert → denoise → adaptive threshold → noise removal → morph close
+       ═══════════════════════════════════════════════════════════════ */
+    function preprocessCanvas(canvas) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+
+      // Get image data
+      let imgData = ctx.getImageData(0, 0, w, h);
+
+      // 1. Grayscale
+      toGrayscale(imgData);
+
+      // 2. Auto-invert (detect white-on-dark pages)
+      autoInvert(imgData);
+
+      // 3. Denoise (3×3 median filter)
+      imgData = medianFilter(imgData, w, h);
+
+      // 4. Adaptive threshold (Sauvola) — replaces contrast + sharpen + Otsu
+      adaptiveThreshold(imgData, w, h);
+
+      // 5. Remove small noise components (specks, dust)
+      removeSmallComponents(imgData, w, h);
+
+      // 6. Morphological closing (fill character gaps)
+      imgData = morphClose(imgData, w, h);
+
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    /* ─── 1. Grayscale ─── */
+    function toGrayscale(imgData) {
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        d[i] = d[i + 1] = d[i + 2] = g;
+      }
+    }
+
+    /* ─── 2. Median Filter (3×3 denoise) ─── */
+    function medianFilter(imgData, w, h) {
+      const src = imgData.data;
+      const dst = new Uint8ClampedArray(src.length);
+      const rowBytes = w * 4;
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = (y * w + x) * 4;
+
+          // Border pixels: copy
+          if (y === 0 || y === h - 1 || x === 0 || x === w - 1) {
+            dst[idx] = src[idx];
+            dst[idx + 1] = src[idx + 1];
+            dst[idx + 2] = src[idx + 2];
+            dst[idx + 3] = src[idx + 3];
+            continue;
+          }
+
+          // Gather 3×3 neighborhood (R channel only, since grayscale)
+          const v0 = src[idx - rowBytes - 4];
+          const v1 = src[idx - rowBytes];
+          const v2 = src[idx - rowBytes + 4];
+          const v3 = src[idx - 4];
+          const v4 = src[idx];
+          const v5 = src[idx + 4];
+          const v6 = src[idx + rowBytes - 4];
+          const v7 = src[idx + rowBytes];
+          const v8 = src[idx + rowBytes + 4];
+
+          // Fast median of 9 using insertion sort on small array
+          const a = [v0, v1, v2, v3, v4, v5, v6, v7, v8];
+          for (let j = 1; j < 9; j++) {
+            const key = a[j];
+            let k = j - 1;
+            while (k >= 0 && a[k] > key) { a[k + 1] = a[k]; k--; }
+            a[k + 1] = key;
+          }
+          const med = a[4];
+
+          dst[idx] = med;
+          dst[idx + 1] = med;
+          dst[idx + 2] = med;
+          dst[idx + 3] = src[idx + 3];
+        }
+      }
+
+      return new ImageData(dst, w, h);
+    }
+
+    /* ─── 3. Unsharp Mask (sharpen) ─── */
+    function unsharpMask(imgData, w, h, amount) {
+      const src = imgData.data;
+      const rowBytes = w * 4;
+
+      // Compute 3×3 box blur (R channel only)
+      const blurred = new Float32Array(w * h);
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const idx = (y * w + x) * 4;
+          blurred[y * w + x] = (
+            src[idx - rowBytes - 4] + src[idx - rowBytes] + src[idx - rowBytes + 4] +
+            src[idx - 4]           + src[idx]             + src[idx + 4] +
+            src[idx + rowBytes - 4] + src[idx + rowBytes] + src[idx + rowBytes + 4]
+          ) / 9;
+        }
+      }
+
+      // Apply: sharpened = original + amount × (original − blurred)
+      const dst = new Uint8ClampedArray(src.length);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = (y * w + x) * 4;
+          const pi = y * w + x;
+
+          if (y === 0 || y === h - 1 || x === 0 || x === w - 1) {
+            dst[idx] = src[idx];
+          } else {
+            const sharp = src[idx] + amount * (src[idx] - blurred[pi]);
+            dst[idx] = sharp < 0 ? 0 : sharp > 255 ? 255 : (sharp + 0.5) | 0;
+          }
+          dst[idx + 1] = dst[idx];
+          dst[idx + 2] = dst[idx];
+          dst[idx + 3] = src[idx + 3];
+        }
+      }
+
+      return new ImageData(dst, w, h);
+    }
+
+    /* ─── 4. Contrast Enhancement ─── */
+    function enhanceContrast(imgData, factor) {
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        let v = factor * (d[i] - 128) + 128;
+        v = v < 0 ? 0 : v > 255 ? 255 : (v + 0.5) | 0;
+        d[i] = d[i + 1] = d[i + 2] = v;
+      }
+    }
+
+    /* ─── 5. Otsu Binarization ─── */
+    function otsuBinarize(imgData) {
+      const d = imgData.data;
+      const totalPixels = d.length / 4;
+
+      // Build histogram
+      const hist = new Uint32Array(256);
+      for (let i = 0; i < d.length; i += 4) hist[d[i]]++;
+
+      // Otsu's method
+      let sum = 0;
+      for (let i = 0; i < 256; i++) sum += i * hist[i];
+
+      let sumB = 0, wB = 0, maxVar = 0, threshold = 128;
+
+      for (let t = 0; t < 256; t++) {
+        wB += hist[t];
+        if (wB === 0) continue;
+        const wF = totalPixels - wB;
+        if (wF === 0) break;
+        sumB += t * hist[t];
+        const mB = sumB / wB;
+        const mF = (sum - sumB) / wF;
+        const variance = wB * wF * (mB - mF) * (mB - mF);
+        if (variance > maxVar) {
+          maxVar = variance;
+          threshold = t;
+        }
+      }
+
+      // Apply
+      for (let i = 0; i < d.length; i += 4) {
+        const v = d[i] >= threshold ? 255 : 0;
+        d[i] = d[i + 1] = d[i + 2] = v;
+      }
+    }
+
+    /* ─── 6. Morphological Closing (dilate dark → erode dark) ─── */
+    function morphClose(imgData, w, h) {
+      // Close = min-filter (dilate text) then max-filter (erode text back)
+      let current = imgData;
+      current = minFilter3x3(current, w, h);
+      current = maxFilter3x3(current, w, h);
+      return current;
+    }
+
+    function minFilter3x3(imgData, w, h) {
+      const src = imgData.data;
+      const dst = new Uint8ClampedArray(src.length);
+      const rowBytes = w * 4;
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = (y * w + x) * 4;
+          if (y === 0 || y === h - 1 || x === 0 || x === w - 1) {
+            dst[idx] = src[idx];
+            dst[idx + 1] = src[idx + 1];
+            dst[idx + 2] = src[idx + 2];
+            dst[idx + 3] = src[idx + 3];
+            continue;
+          }
+          let min = 255;
+          for (let dy = -1; dy <= 1; dy++) {
+            const row = idx + dy * rowBytes;
+            for (let dx = -1; dx <= 1; dx++) {
+              const v = src[row + dx * 4];
+              if (v < min) min = v;
+            }
+          }
+          dst[idx] = dst[idx + 1] = dst[idx + 2] = min;
+          dst[idx + 3] = src[idx + 3];
+        }
+      }
+      return new ImageData(dst, w, h);
+    }
+
+    function maxFilter3x3(imgData, w, h) {
+      const src = imgData.data;
+      const dst = new Uint8ClampedArray(src.length);
+      const rowBytes = w * 4;
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = (y * w + x) * 4;
+          if (y === 0 || y === h - 1 || x === 0 || x === w - 1) {
+            dst[idx] = src[idx];
+            dst[idx + 1] = src[idx + 1];
+            dst[idx + 2] = src[idx + 2];
+            dst[idx + 3] = src[idx + 3];
+            continue;
+          }
+          let max = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            const row = idx + dy * rowBytes;
+            for (let dx = -1; dx <= 1; dx++) {
+              const v = src[row + dx * 4];
+              if (v > max) max = v;
+            }
+          }
+          dst[idx] = dst[idx + 1] = dst[idx + 2] = max;
+          dst[idx + 3] = src[idx + 3];
+        }
+      }
+      return new ImageData(dst, w, h);
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       ADAPTIVE THRESHOLD (Sauvola method)
+       Uses integral images for fast local mean/variance computation.
+       Far superior to global Otsu for scans with uneven lighting.
+       ═══════════════════════════════════════════════════════════════ */
+    function adaptiveThreshold(imgData, w, h, blockSize, k) {
+      // Scale block size with image resolution for consistent behavior across DPI
+      if (!blockSize) {
+        blockSize = Math.max(15, Math.round(Math.min(w, h) * 0.008));
+        if (blockSize % 2 === 0) blockSize++; // ensure odd
+      }
+      k = k || 0.2;
+      const d = imgData.data;
+      const total = w * h;
+
+      const gray = new Float32Array(total);
+      for (let i = 0; i < total; i++) gray[i] = d[i * 4];
+
+      // Build integral image + integral squared image
+      const integral = new Float64Array(total);
+      const integralSq = new Float64Array(total);
+
+      for (let y = 0; y < h; y++) {
+        let rowSum = 0, rowSumSq = 0;
+        for (let x = 0; x < w; x++) {
+          const idx = y * w + x;
+          const v = gray[idx];
+          rowSum += v;
+          rowSumSq += v * v;
+          integral[idx] = rowSum + (y > 0 ? integral[idx - w] : 0);
+          integralSq[idx] = rowSumSq + (y > 0 ? integralSq[idx - w] : 0);
+        }
+      }
+
+      const half = Math.floor(blockSize / 2);
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const x1 = Math.max(0, x - half);
+          const y1 = Math.max(0, y - half);
+          const x2 = Math.min(w - 1, x + half);
+          const y2 = Math.min(h - 1, y + half);
+          const area = (x2 - x1 + 1) * (y2 - y1 + 1);
+
+          let sum = integral[y2 * w + x2];
+          let sumSq = integralSq[y2 * w + x2];
+          if (x1 > 0) {
+            sum -= integral[y2 * w + (x1 - 1)];
+            sumSq -= integralSq[y2 * w + (x1 - 1)];
+          }
+          if (y1 > 0) {
+            sum -= integral[(y1 - 1) * w + x2];
+            sumSq -= integralSq[(y1 - 1) * w + x2];
+          }
+          if (x1 > 0 && y1 > 0) {
+            sum += integral[(y1 - 1) * w + (x1 - 1)];
+            sumSq += integralSq[(y1 - 1) * w + (x1 - 1)];
+          }
+
+          const mean = sum / area;
+          const variance = (sumSq / area) - (mean * mean);
+          const stddev = Math.sqrt(Math.max(0, variance));
+
+          // Sauvola: T = mean * (1 + k * (stddev / R - 1)), R = 128
+          const threshold = mean * (1 + k * (stddev / 128 - 1));
+
+          const pIdx = (y * w + x) * 4;
+          const v = d[pIdx] >= threshold ? 255 : 0;
+          d[pIdx] = d[pIdx + 1] = d[pIdx + 2] = v;
+        }
+      }
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       REMOVE SMALL CONNECTED COMPONENTS (noise cleanup)
+       After binarization, removes isolated specks smaller than
+       minSize pixels using 4-connected BFS flood-fill.
+       ═══════════════════════════════════════════════════════════════ */
+    function removeSmallComponents(imgData, w, h, minSize) {
+      minSize = minSize || 8;
+      const d = imgData.data;
+      const total = w * h;
+      const visited = new Uint8Array(total);
+
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = y * w + x;
+          if (visited[idx] || d[idx * 4] !== 0) continue;
+
+          // BFS flood-fill to find connected black component
+          const queue = [idx];
+          const component = [];
+          visited[idx] = 1;
+          let head = 0;
+
+          while (head < queue.length) {
+            const cur = queue[head++];
+            component.push(cur);
+            const cx = cur % w;
+            const cy = (cur - cx) / w;
+
+            if (cx > 0     && !visited[cur - 1] && d[(cur - 1) * 4] === 0) { visited[cur - 1] = 1; queue.push(cur - 1); }
+            if (cx < w - 1 && !visited[cur + 1] && d[(cur + 1) * 4] === 0) { visited[cur + 1] = 1; queue.push(cur + 1); }
+            if (cy > 0     && !visited[cur - w] && d[(cur - w) * 4] === 0) { visited[cur - w] = 1; queue.push(cur - w); }
+            if (cy < h - 1 && !visited[cur + w] && d[(cur + w) * 4] === 0) { visited[cur + w] = 1; queue.push(cur + w); }
+          }
+
+          // Remove if smaller than minSize pixels (noise speck)
+          if (component.length < minSize) {
+            for (let j = 0; j < component.length; j++) {
+              const pi = component[j] * 4;
+              d[pi] = d[pi + 1] = d[pi + 2] = 255;
+            }
+          }
+        }
+      }
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       AUTO-INVERT (detect white-on-dark pages)
+       If >60% of pixels are dark after grayscale, inverts the image
+       so Tesseract sees dark-on-light text.
+       ═══════════════════════════════════════════════════════════════ */
+    function autoInvert(imgData) {
+      const d = imgData.data;
+      const total = d.length / 4;
+      let darkCount = 0;
+
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] < 128) darkCount++;
+      }
+
+      if (darkCount / total > 0.6) {
+        for (let i = 0; i < d.length; i += 4) {
+          d[i] = 255 - d[i];
+          d[i + 1] = 255 - d[i + 1];
+          d[i + 2] = 255 - d[i + 2];
+        }
+        return true;
+      }
+      return false;
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       ADD PADDING (white border for better edge OCR)
+       Tesseract performs poorly when text extends to image edges.
+       ═══════════════════════════════════════════════════════════════ */
+    function addPadding(canvas, padding) {
+      padding = padding || 20;
+      const padded = document.createElement('canvas');
+      padded.width = canvas.width + padding * 2;
+      padded.height = canvas.height + padding * 2;
+      const ctx = padded.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, padded.width, padded.height);
+      ctx.drawImage(canvas, padding, padding);
+      return padded;
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       ██████  DESKEW  ██████
+       Projection-profile method with coarse-to-fine angle search
+       ═══════════════════════════════════════════════════════════════ */
+    function detectSkewAngle(canvas) {
+      // Downsample for speed (target ~400px height)
+      const scaleFactor = Math.min(1, 400 / canvas.height);
+      const sw = Math.floor(canvas.width * scaleFactor);
+      const sh = Math.floor(canvas.height * scaleFactor);
+
+      const tmp = document.createElement('canvas');
+      tmp.width = sw;
+      tmp.height = sh;
+      const tmpCtx = tmp.getContext('2d');
+      tmpCtx.drawImage(canvas, 0, 0, sw, sh);
+
+      const imgData = tmpCtx.getImageData(0, 0, sw, sh);
+      const data = imgData.data;
+
+      // Build binary array (1 = dark/text pixel, 0 = light/background)
+      const binary = new Uint8Array(sw * sh);
+      for (let i = 0; i < sw * sh; i++) {
+        binary[i] = data[i * 4] < 128 ? 1 : 0;
+      }
+
+      // Coarse search: -7° to +7° in 0.5° steps
+      let bestAngle = 0;
+      let bestVariance = -1;
+
+      for (let angle = -7; angle <= 7; angle += 0.5) {
+        const v = projectionVariance(binary, sw, sh, angle);
+        if (v > bestVariance) {
+          bestVariance = v;
+          bestAngle = angle;
+        }
+      }
+
+      // Fine search: ±0.5° around best in 0.1° steps
+      const fineStart = bestAngle - 0.5;
+      const fineEnd = bestAngle + 0.5;
+      for (let angle = fineStart; angle <= fineEnd; angle += 0.1) {
+        const v = projectionVariance(binary, sw, sh, angle);
+        if (v > bestVariance) {
+          bestVariance = v;
+          bestAngle = angle;
+        }
+      }
+
+      // Ultra-fine: ±0.1° in 0.02° steps
+      const ultraStart = bestAngle - 0.1;
+      const ultraEnd = bestAngle + 0.1;
+      for (let angle = ultraStart; angle <= ultraEnd; angle += 0.02) {
+        const v = projectionVariance(binary, sw, sh, angle);
+        if (v > bestVariance) {
+          bestVariance = v;
+          bestAngle = angle;
+        }
+      }
+
+      // Free
+      tmp.width = 0;
+      tmp.height = 0;
+
+      return Math.round(bestAngle * 100) / 100;
+    }
+
+    function projectionVariance(binary, w, h, angleDeg) {
+      const rad = angleDeg * Math.PI / 180;
+      const cosA = Math.cos(rad);
+      const sinA = Math.sin(rad);
+      const cx = w / 2;
+      const cy = h / 2;
+
+      // Horizontal projection: count black pixels per rotated row
+      const proj = new Float64Array(h);
+
+      for (let y = 0; y < h; y++) {
+        const rowOff = y * w;
+        for (let x = 0; x < w; x++) {
+          if (binary[rowOff + x]) {
+            const ry = (-sinA * (x - cx) + cosA * (y - cy) + cy) | 0;
+            if (ry >= 0 && ry < h) proj[ry]++;
+          }
+        }
+      }
+
+      // Compute variance of projection
+      let sum = 0, sumSq = 0;
+      for (let i = 0; i < h; i++) {
+        sum += proj[i];
+        sumSq += proj[i] * proj[i];
+      }
+      const mean = sum / h;
+      return sumSq / h - mean * mean;
+    }
+
+    function applyDeskew(canvas, angleDeg) {
+      if (Math.abs(angleDeg) < 0.2) return;
+
+      const rad = angleDeg * Math.PI / 180;
+      const w = canvas.width;
+      const h = canvas.height;
+
+      const tmp = document.createElement('canvas');
+      tmp.width = w;
+      tmp.height = h;
+      const tmpCtx = tmp.getContext('2d');
+
+      // Fill with white (background)
+      tmpCtx.fillStyle = '#ffffff';
+      tmpCtx.fillRect(0, 0, w, h);
+
+      // Rotate around center
+      tmpCtx.translate(w / 2, h / 2);
+      tmpCtx.rotate(-rad);
+      tmpCtx.translate(-w / 2, -h / 2);
+      tmpCtx.drawImage(canvas, 0, 0);
+
+      // Copy back to original canvas
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(tmp, 0, 0);
+
+      // Free
+      tmp.width = 0;
+      tmp.height = 0;
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       OCR CANVAS
+       ═══════════════════════════════════════════════════════════════ */
+    async function ocrCanvas(canvas, psm) {
+      if (!tesseractWorker) throw new Error('Tesseract worker not initialized');
+
+      await tesseractWorker.setParameters({
+        tessedit_pageseg_mode: String(psm),
+        preserve_interword_spaces: '1',
+      });
+
+      const result = await tesseractWorker.recognize(canvas);
+
+      // Post-processing: clean up obvious OCR garbage
+      let text = result.data.text;
+      text = text.replace(/^[\s\W]{1,2}$/gm, '');    // remove lines with only 1-2 non-word chars
+      text = text.replace(/\n{3,}/g, '\n\n');          // collapse excessive blank lines
+
+      return {
+        text: text,
+        confidence: result.data.confidence
+      };
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       OCR — BEST OF MULTIPLE PSM MODES (Max Accuracy)
+       Runs OCR with several page segmentation modes and picks
+       the result with the highest confidence score.
+       ═══════════════════════════════════════════════════════════════ */
+    async function ocrCanvasBestOf(canvas, psmModes) {
+      if (!tesseractWorker) throw new Error('Tesseract worker not initialized');
+
+      let bestResult = null;
+
+      for (const psm of psmModes) {
+        await tesseractWorker.setParameters({
+          tessedit_pageseg_mode: String(psm),
+          preserve_interword_spaces: '1',
+        });
+
+        const result = await tesseractWorker.recognize(canvas);
+        const conf = result.data.confidence;
+        let text = result.data.text.trim();
+
+        // Post-processing cleanup
+        text = text.replace(/^[\s\W]{1,2}$/gm, '');
+        text = text.replace(/\n{3,}/g, '\n\n');
+
+        if (!bestResult || (conf > bestResult.confidence && text.length > 0)) {
+          bestResult = { text, confidence: conf };
+        }
+      }
+
+      return bestResult || { text: '', confidence: 0 };
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       DISPLAY RESULTS
+       ═══════════════════════════════════════════════════════════════ */
+    function displayResults(pages) {
+      outputSection.classList.add('visible');
+
+      const textParts = [];
+      for (const page of pages) {
+        if (pages.length > 1) textParts.push(`--- Page ${page.pageNum} ---`);
+        textParts.push(page.text);
+        if (pages.length > 1) textParts.push('');
+      }
+      outputText.value = textParts.join('\n');
+
+      // Confidence display
+      confidenceSection.innerHTML = '';
+
+      const ocrPages = pages.filter(p => p.method === 'ocr');
+      const embeddedPages = pages.filter(p => p.method === 'embedded');
+
+      if (ocrPages.length > 0) {
+        const avgConf = ocrPages.reduce((s, p) => s + p.confidence, 0) / ocrPages.length;
+        const level = confLevel(avgConf);
+        const el = document.createElement('div');
+        el.className = 'confidence-item';
+        el.innerHTML = `
+          <span class="confidence-dot ${level}"></span>
+          <span class="confidence-label">Overall OCR confidence:</span>
+          <span class="confidence-value ${level}">${Math.round(avgConf)}%</span>
+        `;
+        confidenceSection.appendChild(el);
+      }
+
+      if (embeddedPages.length > 0) {
+        const el = document.createElement('div');
+        el.className = 'confidence-item';
+        el.innerHTML = `
+          <span class="confidence-dot green"></span>
+          <span class="confidence-label">${embeddedPages.length} page${embeddedPages.length > 1 ? 's' : ''} — embedded text (no OCR needed)</span>
+        `;
+        confidenceSection.appendChild(el);
+      }
+
+      if (ocrPages.length > 1) {
+        for (const page of ocrPages) {
+          const level = confLevel(page.confidence);
+          const el = document.createElement('div');
+          el.className = 'confidence-item';
+          el.innerHTML = `
+            <span class="confidence-dot ${level}"></span>
+            <span class="confidence-label">Page ${page.pageNum}:</span>
+            <span class="confidence-value ${level}">${Math.round(page.confidence)}%</span>
+          `;
+          confidenceSection.appendChild(el);
+        }
+      }
+
+      outputSection.classList.add('page-result-new');
+      outputSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => outputSection.classList.remove('page-result-new'), 500);
+    }
+
+    function confLevel(c) {
+      return c > 85 ? 'green' : c >= 60 ? 'yellow' : 'red';
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       COPY & DOWNLOAD
+       ═══════════════════════════════════════════════════════════════ */
+    async function copyText() {
+      try {
+        await navigator.clipboard.writeText(outputText.value);
+        copyBtn.textContent = 'Copied ✓';
+        copyBtn.classList.add('copied');
+        setTimeout(() => { copyBtn.textContent = 'Copy'; copyBtn.classList.remove('copied'); }, 2000);
+      } catch {
+        outputText.select();
+        document.execCommand('copy');
+        copyBtn.textContent = 'Copied ✓';
+        copyBtn.classList.add('copied');
+        setTimeout(() => { copyBtn.textContent = 'Copy'; copyBtn.classList.remove('copied'); }, 2000);
+      }
+    }
+
+    function downloadText() {
+      const text = outputText.value;
+      if (!text) return;
+      const baseName = currentFileName.replace(/\.pdf$/i, '') || 'ocr_output';
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = baseName + '_ocr.txt';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    /* ═══════════════════════════════════════════════════════════════
+       UI HELPERS
+       ═══════════════════════════════════════════════════════════════ */
+    function setProgress(percent, status) {
+      progressFill.style.width = percent + '%';
+      progressStatus.textContent = status;
+    }
+
+    function showMessage(type, text) {
+      messageBox.className = `message-box visible ${type}`;
+      messageBox.textContent = text;
+    }
+
+    function hideMessage() {
+      messageBox.classList.remove('visible');
+    }
+
+    function resetUI() {
+      isProcessing = false;
+      cancelRequested = false;
+      dropzone.classList.remove('disabled');
+      langSelect.disabled = false;
+      psmSelect.disabled = false;
+      dpiSelect.disabled = false;
+      preprocessToggle.disabled = false;
+      deskewToggle.disabled = false;
+      maxAccuracyToggle.disabled = false;
+      progressEta.textContent = '';
+      fileInput.value = '';
+    }
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / 1048576).toFixed(1) + ' MB';
+    }
+
+    function formatDuration(ms) {
+      const s = Math.round(ms / 1000);
+      if (s < 60) return s + 's';
+      return Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+    }
+  </script>
+</body>
+</html>
